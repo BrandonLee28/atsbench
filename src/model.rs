@@ -9,6 +9,8 @@ pub struct ParsedResume {
     pub layout_diagnostics: Vec<Diagnostic>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_count: Option<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub embedded_images: Vec<EmbeddedImage>,
     pub contact: Contact,
     pub sections: BTreeMap<&'static str, String>,
     pub employment: Vec<Employment>,
@@ -33,6 +35,12 @@ impl LayoutChecks {
             Self::Failed => "failed",
         }
     }
+}
+
+#[derive(Serialize)]
+pub struct EmbeddedImage {
+    pub path: String,
+    pub size_bytes: u64,
 }
 
 #[derive(Serialize)]

@@ -1,4 +1,4 @@
-use crate::model::ParsedResume;
+use crate::model::{LayoutChecks, ParsedResume};
 use serde::Serialize;
 use std::io::{self, Write};
 
@@ -49,7 +49,7 @@ pub fn parsed_resume(resume: &ParsedResume, human: bool) -> Result<(), String> {
             job.end
         ));
     }
-    if resume.page_count.is_some() || !resume.layout_diagnostics.is_empty() {
+    if !matches!(resume.layout_checks, LayoutChecks::Skipped) {
         lines.push(format!("\nExtracted text\n{}", resume.text));
     }
     print(&lines.join("\n"))

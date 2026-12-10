@@ -1,5 +1,6 @@
 use std::{fs, path::Path};
 
+mod docx;
 mod pdf;
 
 use crate::model::{Diagnostic, Severity};
@@ -9,6 +10,7 @@ pub struct Resume {
     pub text: String,
     pub binary_layout: Option<Vec<Diagnostic>>,
     pub page_count: Option<usize>,
+    pub embedded_images: Vec<crate::model::EmbeddedImage>,
 }
 
 fn finding(
@@ -31,6 +33,9 @@ fn finding(
 
 pub fn resume(path: &str) -> Result<Resume, String> {
     let extension = Path::new(path).extension().and_then(|value| value.to_str());
+    if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("docx")) {
+        return docx::read(path).map_err(|error| format!("cannot parse DOCX {path:?}: {error}"));
+    }
     if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) {
         return pdf::read(path).map_err(|error| format!("cannot parse PDF {path:?}: {error}"));
     }
@@ -40,7 +45,7 @@ pub fn resume(path: &str) -> Result<Resume, String> {
             .any(|value| ext.eq_ignore_ascii_case(value))
     }) {
         return Err(format!(
-            "unsupported Resume format for {path:?}; use PDF, Markdown, or plain text"
+            "unsupported Resume format for {path:?}; use PDF, DOCX, Markdown, or plain text"
         ));
     }
 

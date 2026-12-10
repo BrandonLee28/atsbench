@@ -61,6 +61,7 @@ pub fn resume(input: crate::ingest::Resume, taxonomy: &SkillTaxonomy) -> ParsedR
         layout_checks,
         layout_diagnostics: input.binary_layout.unwrap_or_default(),
         page_count: input.page_count,
+        embedded_images: input.embedded_images,
         contact,
         sections,
         employment: jobs,

@@ -19,6 +19,8 @@ pub const GATE_CODES: &[&str] = &[
     "pdf_broken_unicode",
     "header_footer_contact",
     "pdf_excessive_pages",
+    "docx_layout_table",
+    "docx_text_box",
     "nonstandard_experience_heading",
     "missing_required_skill",
     "missing_preferred_skill",

@@ -17,6 +17,8 @@
     "text_layout_trap",
     "pdf_multi_column",
     "pdf_fragmented_layout",
+    "docx_layout_table",
+    "docx_text_box",
     "nonstandard_experience_heading"
   ],
   "layout_penalty": 30,

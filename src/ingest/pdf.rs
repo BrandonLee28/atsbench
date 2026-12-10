@@ -332,5 +332,6 @@ pub fn read(path: &str) -> lopdf::Result<Resume> {
         text,
         binary_layout: Some(findings),
         page_count: Some(pages.len()),
+        ..Resume::default()
     })
 }
