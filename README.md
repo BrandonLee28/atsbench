@@ -9,9 +9,14 @@ Created in [T3 Code](https://t3.codes).
 ```sh
 cargo build --release
 target/release/atsbench parse resume=resume.md
+target/release/atsbench jd file=posting.txt json
+target/release/atsbench vendors
 target/release/atsbench score resume=resume.md jd-spec=role.json min=80
 cat role.json | target/release/atsbench score resume=resume.md jd-spec=- json
 ```
+
+See the [bundled atsbench agent skill](skills/atsbench/SKILL.md) for the
+automated tailoring loop and exact CLI syntax.
 
 Output defaults to JSON when stdout is redirected and to a human summary in a
 terminal. Append `json` or `human` to choose a format. Exit codes are `0` for
