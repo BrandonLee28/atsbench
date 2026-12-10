@@ -143,3 +143,24 @@ fn pdf_flags_fragmented_cells_and_private_use_glyphs() {
         .unwrap()
         .ends_with('\u{e000}'));
 }
+
+#[test]
+fn checks_pdf_tailoring_against_plain_text_master_resume() {
+    let master = Fixture::new(
+        "txt",
+        b"ada@example.com\nExperience\nSoftware Engineer at Example Labs 2020 - Present\nSkills\nRust TS k8s Postgres\n",
+    );
+    let tailored = CLEAN.replace("2020 - Present", "2019 - Present");
+    let base = format!("base={}", master.path().display());
+    let report = pdf(&[&tailored]).run(
+        "score",
+        &["jd-spec=tests/fixtures/strong.json", &base, "min=0"],
+        1,
+    );
+    for vendor in 0..3 {
+        assert_eq!(
+            severity(&report, vendor, "altered_employment_dates"),
+            "blocker"
+        );
+    }
+}

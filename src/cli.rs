@@ -8,7 +8,7 @@ use std::{
 const HELP: &str = "Usage:
   atsbench parse resume=<file> [json|human]
   atsbench score resume=<file> (jd=<file|-> | jd-spec=<file|->) [min=80] [vendor=<name|alias|all>]
-                 [vendor-file=<JSON file>] [taxonomy=<JSON file>] [json|human]
+                 [base=<master-resume>] [vendor-file=<JSON file>] [taxonomy=<JSON file>] [json|human]
   atsbench jd file=<file|-> [taxonomy=<JSON file>] [json|human]
   atsbench vendors [json|human]
   atsbench -h|--help
@@ -16,7 +16,7 @@ const HELP: &str = "Usage:
 
 Scoring defaults to all bundled Vendor Profiles. vendor-file= replaces a
 profile of the same name or adds a profile selectable by name. taxonomy=
-adds or replaces skill entries.";
+adds or replaces skill entries. base= checks claims against a Master Resume.";
 
 pub fn run() -> Result<u8, String> {
     let mut args = env::args_os().skip(1).map(|arg| {
@@ -60,7 +60,14 @@ pub fn run() -> Result<u8, String> {
                     "jd" => matches!(key, "file" | "taxonomy"),
                     "score" => matches!(
                         key,
-                        "resume" | "jd" | "jd-spec" | "min" | "vendor" | "vendor-file" | "taxonomy"
+                        "resume"
+                            | "base"
+                            | "jd"
+                            | "jd-spec"
+                            | "min"
+                            | "vendor"
+                            | "vendor-file"
+                            | "taxonomy"
                     ),
                     _ => false,
                 };
@@ -116,7 +123,11 @@ pub fn run() -> Result<u8, String> {
     } else {
         ingest::job_spec(spec_path)?
     };
-    let matches = crate::matcher::compare(&resume, &spec, &taxonomy);
+    let master = params
+        .get("base")
+        .map(|path| ingest::resume(path).map(|input| parse::resume(input, &taxonomy)))
+        .transpose()?;
+    let matches = crate::matcher::compare(&resume, &spec, &taxonomy, master.as_ref());
     let benchmark = score::evaluate(resume, &matches, threshold, &profiles);
     let failed = matches!(benchmark.verdict, crate::model::Verdict::Fail);
     report::benchmark(&benchmark, human)?;

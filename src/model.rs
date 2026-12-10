@@ -81,7 +81,7 @@ pub enum Severity {
     Info,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Diagnostic {
     pub code: &'static str,
     pub severity: Severity,

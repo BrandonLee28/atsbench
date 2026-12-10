@@ -7,6 +7,7 @@ mod posting;
 mod report;
 mod score;
 mod taxonomy;
+mod truthfulness;
 mod vendor;
 
 fn main() -> std::process::ExitCode {

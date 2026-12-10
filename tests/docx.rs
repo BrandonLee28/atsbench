@@ -119,3 +119,28 @@ fn docx_image_only_fails_every_vendor_and_reports_image_metadata() {
         assert_eq!(report["vendors"][vendor]["verdict"], "fail");
     }
 }
+
+#[test]
+fn uses_docx_as_master_resume_for_plain_text_tailoring() {
+    let master = docx(&format!("{CONTACT}{BODY}"), &[]);
+    let resume = Fixture::new(
+        "txt",
+        b"ada@example.com\nExperience\nSoftware Engineer at Example Labs 2020 - Present\nSkills\nRust TS k8s Postgres\n",
+    );
+    let base = format!("base={}", master.path().display());
+    let report = resume.run(
+        "score",
+        &[
+            "jd=tests/fixtures/raw-partial.txt",
+            &base,
+            "min=0",
+            "vendor=ashby",
+        ],
+        0,
+    );
+    assert!(!report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|diagnostic| { diagnostic["category"] == "truthfulness" }));
+}

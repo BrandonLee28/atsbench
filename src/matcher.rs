@@ -1,5 +1,5 @@
 use crate::{
-    model::{JobSpec, ParsedResume},
+    model::{Diagnostic, JobSpec, ParsedResume},
     parse::date_month,
     taxonomy::{mentions, occurrences, SkillTaxonomy},
 };
@@ -17,9 +17,15 @@ pub struct Matches {
     pub stuffed_skills: Vec<String>,
     pub experience_floor: Option<(f64, f64)>,
     pub education: Option<bool>,
+    pub truthfulness: Vec<Diagnostic>,
 }
 
-pub fn compare(resume: &ParsedResume, spec: &JobSpec, taxonomy: &SkillTaxonomy) -> Matches {
+pub fn compare(
+    resume: &ParsedResume,
+    spec: &JobSpec,
+    taxonomy: &SkillTaxonomy,
+    master: Option<&ParsedResume>,
+) -> Matches {
     let required: BTreeSet<_> = spec
         .required_skills
         .iter()
@@ -89,6 +95,9 @@ pub fn compare(resume: &ParsedResume, spec: &JobSpec, taxonomy: &SkillTaxonomy) 
         stuffed_skills,
         experience_floor,
         education,
+        truthfulness: master.map_or_else(Vec::new, |master| {
+            crate::truthfulness::compare(resume, master)
+        }),
     }
 }
 

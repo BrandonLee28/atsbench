@@ -20,10 +20,14 @@ impl Fixture {
         Self(path)
     }
 
+    pub fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
     pub fn run(&self, command: &str, extra: &[&str], expected: i32) -> Value {
         let output = Command::new(env!("CARGO_BIN_EXE_atsbench"))
             .arg(command)
-            .arg(format!("resume={}", self.0.display()))
+            .arg(format!("resume={}", self.path().display()))
             .args(extra)
             .output()
             .unwrap();

@@ -1,0 +1,14 @@
+Ada Example
+ada@example.com
+
+Skills
+Rust, k8s, Postgres, TS
+
+Experience
+Developer | First Company | 2018 - 2020
+- Maintained Rust tools.
+Software Engineer @ example labs | 2020-01 to 2023-06
+- Built TS services on k8s.
+
+Education
+B.S. in Computer Science

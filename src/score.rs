@@ -97,7 +97,7 @@ fn evaluate_vendor(
     repeated_lines: bool,
     quantified_impact: bool,
 ) -> VendorResult {
-    let mut diagnostics = Vec::new();
+    let mut diagnostics = matches.truthfulness.clone();
     let mut add = |code, severity, category, explanation, fix_hint| {
         let severity = if vendor.gates.iter().any(|gate| gate == code) {
             Severity::Blocker

@@ -572,3 +572,58 @@ fn raw_posting_matches_resume_skill_aliases() {
         .iter()
         .any(|diagnostic| { diagnostic["code"] == "missing_required_skill" }));
 }
+
+#[path = "support/binary.rs"]
+mod binary;
+
+#[test]
+fn master_resume_checks_truthfulness_for_each_vendor() {
+    let base = "base=tests/fixtures/resume.md";
+    let truthful = include_str!("fixtures/truthful-tailoring.txt");
+    let cases = [
+        (truthful.to_owned(), None, "pass"),
+        (
+            truthful.replace("Rust, k8s", "Rust, PyTorch, k8s"),
+            Some(("unverified_skill", "blocker")),
+            "fail",
+        ),
+        (
+            truthful.replace("example labs", "Invented Company"),
+            Some(("unverified_employer", "blocker")),
+            "fail",
+        ),
+        (
+            truthful.replace("2020-01 to 2023-06", "2018 to 2020"),
+            Some(("altered_employment_dates", "blocker")),
+            "fail",
+        ),
+        (
+            truthful.replace("Software Engineer", "Backend Software Engineer"),
+            Some(("rephrased_job_title", "warning")),
+            "pass",
+        ),
+    ];
+    for (resume, expected, verdict) in cases {
+        let fixture = binary::Fixture::new("txt", resume.as_bytes());
+        assert_eq!(fixture.score(0)["verdict"], "pass");
+        let exit = i32::from(verdict == "fail");
+        let report = fixture.run("score", &[STRONG, base, "min=0"], exit);
+        assert_eq!(report["verdict"], verdict);
+        for (index, vendor) in report["vendors"].as_array().unwrap().iter().enumerate() {
+            assert_eq!(vendor["verdict"], verdict);
+            let findings: Vec<_> = vendor["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|diagnostic| diagnostic["category"] == "truthfulness")
+                .collect();
+            if let Some((code, severity)) = expected {
+                assert_eq!(findings.len(), 1, "{vendor}");
+                assert_eq!(findings[0]["code"], code);
+                assert_eq!(binary::severity(&report, index, code), severity);
+            } else {
+                assert!(findings.is_empty(), "{vendor}");
+            }
+        }
+    }
+}
