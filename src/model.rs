@@ -1,0 +1,91 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Serialize)]
+pub struct ParsedResume {
+    pub text: String,
+    pub layout_checks: LayoutChecks,
+    pub contact: Contact,
+    pub sections: BTreeMap<&'static str, String>,
+    pub employment: Vec<Employment>,
+    pub skills: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutChecks {
+    Skipped,
+}
+
+#[derive(Serialize)]
+pub struct Contact {
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub linkedin: Option<String>,
+    pub github: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Employment {
+    pub title: Option<String>,
+    pub employer: Option<String>,
+    pub start: String,
+    pub end: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobSpec {
+    pub target_title: String,
+    #[serde(default)]
+    pub required_skills: Vec<String>,
+    #[serde(default)]
+    pub preferred_skills: Vec<String>,
+    #[serde(default)]
+    pub min_years_experience: Option<f64>,
+    #[serde(default)]
+    pub education: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    Blocker,
+    Warning,
+    Info,
+}
+
+#[derive(Serialize)]
+pub struct Diagnostic {
+    pub code: &'static str,
+    pub severity: Severity,
+    pub category: &'static str,
+    pub explanation: String,
+    pub fix_hint: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Pass,
+    Fail,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct CategoryScores {
+    pub parseability: u32,
+    pub skill_coverage: u32,
+    pub title_experience_alignment: u32,
+    pub hygiene: u32,
+}
+
+#[derive(Serialize)]
+pub struct BenchmarkReport {
+    pub vendor: String,
+    pub verdict: Verdict,
+    pub score: u32,
+    pub minimum_score: u32,
+    pub category_scores: CategoryScores,
+    pub parsed_resume: ParsedResume,
+    pub diagnostics: Vec<Diagnostic>,
+}

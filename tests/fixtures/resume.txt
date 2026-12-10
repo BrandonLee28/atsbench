@@ -1,0 +1,14 @@
+Grace Example
+grace@example.com
+
+WORK EXPERIENCE
+Principal Engineer
+Example Systems
+2020-02 to Present
+- Built Python tooling.
+
+EDUCATION:
+B.S. Computer Science
+
+TECHNICAL SKILLS
+Python

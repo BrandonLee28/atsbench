@@ -1,0 +1,10 @@
+{
+  "name": "workday",
+  "weights": {
+    "parseability": 25,
+    "skill_coverage": 45,
+    "title_experience_alignment": 25,
+    "hygiene": 5
+  },
+  "gates": ["empty_resume", "missing_contact", "missing_required_skill"]
+}

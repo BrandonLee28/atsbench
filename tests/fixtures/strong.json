@@ -1,0 +1,7 @@
+{
+  "target_title": "Software Engineer",
+  "required_skills": ["TS", "k8s", "Postgres"],
+  "preferred_skills": ["Rust", "Docker"],
+  "min_years_experience": 4,
+  "education": "Computer Science"
+}
