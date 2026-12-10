@@ -99,9 +99,9 @@ pub enum Verdict {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CategoryScores {
+pub struct CategoryScores<SkillCoverage = u32> {
     pub parseability: u32,
-    pub skill_coverage: u32,
+    pub skill_coverage: SkillCoverage,
     pub title_experience_alignment: u32,
     pub hygiene: u32,
 }
@@ -111,6 +111,9 @@ pub struct BenchmarkReport {
     pub verdict: Verdict,
     pub minimum_score: u32,
     pub parsed_resume: ParsedResume,
+    pub job_spec: JobSpec,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job_warning: Option<Diagnostic>,
     pub vendors: Vec<VendorResult>,
 }
 
@@ -119,6 +122,6 @@ pub struct VendorResult {
     pub vendor: String,
     pub verdict: Verdict,
     pub score: u32,
-    pub category_scores: CategoryScores,
+    pub category_scores: CategoryScores<Option<u32>>,
     pub diagnostics: Vec<Diagnostic>,
 }

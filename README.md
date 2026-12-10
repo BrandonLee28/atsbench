@@ -85,6 +85,7 @@ atsbench vendors [json|human]
 
 - Supported resume formats: `.pdf`, `.docx`, `.md`, and plain text (binary layout checks are marked `skipped` for Markdown/plain text).
 - Pass `-` to `jd=` or `jd-spec=` to read from stdin.
+- Score reports show the Job Spec used for scoring (`job_spec` in JSON). When the spec lists no skills, skill coverage is shown as “Not assessed” (`null` in JSON) and the remaining category weights are rescaled. Raw postings that yield no skills also produce a warning.
 
 </details>
 

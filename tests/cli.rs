@@ -503,6 +503,61 @@ fn raw_posting_extraction_reports_job_spec() {
 }
 
 #[test]
+fn empty_skill_lists_are_unassessed_and_only_raw_postings_warn() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    for (flag, input, warning) in [
+        ("jd=-", "Title: Product Manager\n", true),
+        ("jd-spec=-", r#"{"target_title":"Product Manager"}"#, false),
+    ] {
+        for format in ["json", "human"] {
+            let mut child = cli()
+                .args(["score", RESUME, flag, "vendor=greenhouse", format])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(input.as_bytes())
+                .unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert_eq!(output.status.code(), Some(1));
+            if format == "json" {
+                let report = json(&output);
+                assert_eq!(report["score"], 62);
+                assert_eq!(report["job_spec"]["target_title"], "Product Manager");
+                assert_eq!(report["job_spec"]["required_skills"], serde_json::json!([]));
+                assert_eq!(
+                    report["category_scores"].get("skill_coverage"),
+                    Some(&Value::Null)
+                );
+                assert_eq!(
+                    report["vendors"][0]["category_scores"],
+                    report["category_scores"]
+                );
+                assert_eq!(report.get("job_warning").is_some(), warning);
+                if warning {
+                    assert_eq!(report["job_warning"]["code"], "no_skills_extracted");
+                }
+            } else {
+                let report = String::from_utf8(output.stdout).unwrap();
+                assert!(report.contains("Target title: Product Manager"));
+                assert!(report.contains("Skill coverage: Not assessed"));
+                assert!(report.contains("62/100"));
+                assert_eq!(
+                    report.contains("No skills extracted from the posting."),
+                    warning
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn raw_postings_calibrate_scores_and_accept_stdin() {
     use std::io::Write;
     use std::process::Stdio;

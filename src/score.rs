@@ -1,7 +1,8 @@
 use crate::{
     matcher::Matches,
     model::{
-        BenchmarkReport, CategoryScores, Diagnostic, ParsedResume, Severity, VendorResult, Verdict,
+        BenchmarkReport, CategoryScores, Diagnostic, JobSpec, ParsedResume, Severity, VendorResult,
+        Verdict,
     },
     vendor::VendorProfile,
 };
@@ -35,6 +36,8 @@ pub const GATE_CODES: &[&str] = &[
 
 pub fn evaluate(
     resume: ParsedResume,
+    job_spec: JobSpec,
+    raw_posting: bool,
     matches: &Matches,
     minimum_score: u32,
     profiles: &[VendorProfile],
@@ -70,7 +73,17 @@ pub fn evaluate(
     } else {
         Verdict::Fail
     };
+    let job_warning = (raw_posting && matches.required_total == 0 && matches.preferred_total == 0)
+        .then(|| Diagnostic {
+            code: "no_skills_extracted",
+            severity: Severity::Warning,
+            category: "skill_coverage",
+            explanation: "No skills extracted from the posting.".to_owned(),
+            fix_hint: "Check the extracted job requirements or provide a structured Job Spec.",
+        });
     BenchmarkReport {
+        job_spec,
+        job_warning,
         verdict,
         minimum_score,
         parsed_resume: resume,
@@ -304,18 +317,23 @@ fn evaluate_vendor(
         skill_coverage: (100 * (eligible_skill_points - missing_skill_points)
             - u64::from(vendor.exact_keyword_weight) * alias_only_skill_points)
             .checked_div(eligible_skill_points)
-            .unwrap_or(100) as u32,
+            .map(|coverage| coverage as u32),
         title_experience_alignment: 100 * alignment_points / possible_alignment_points,
         hygiene: 100
             - 50 * u32::from(repeated_lines)
             - 50 * u32::from(!matches.stuffed_skills.is_empty()),
     };
-    let score = (category_scores.parseability * vendor.weights.parseability
-        + category_scores.skill_coverage * vendor.weights.skill_coverage
+    let mut weighted_points = category_scores.parseability * vendor.weights.parseability
         + category_scores.title_experience_alignment * vendor.weights.title_experience_alignment
-        + category_scores.hygiene * vendor.weights.hygiene
-        + 50)
-        / 100;
+        + category_scores.hygiene * vendor.weights.hygiene;
+    let mut assessed_weight = 100 - vendor.weights.skill_coverage;
+    if let Some(coverage) = category_scores.skill_coverage {
+        weighted_points += coverage * vendor.weights.skill_coverage;
+        assessed_weight += vendor.weights.skill_coverage;
+    }
+    let score = (weighted_points + assessed_weight / 2)
+        .checked_div(assessed_weight)
+        .unwrap_or(0);
     diagnostics.sort_by_key(|diagnostic| (diagnostic.severity, diagnostic.code));
     let verdict = if score < minimum_score
         || diagnostics

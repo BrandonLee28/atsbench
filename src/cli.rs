@@ -128,7 +128,7 @@ pub fn run() -> Result<u8, String> {
         .map(|path| ingest::resume(path).map(|input| parse::resume(input, &taxonomy)))
         .transpose()?;
     let matches = crate::matcher::compare(&resume, &spec, &taxonomy, master.as_ref());
-    let benchmark = score::evaluate(resume, &matches, threshold, &profiles);
+    let benchmark = score::evaluate(resume, spec, raw, &matches, threshold, &profiles);
     let failed = matches!(benchmark.verdict, crate::model::Verdict::Fail);
     report::benchmark(&benchmark, human)?;
     Ok(u8::from(failed))

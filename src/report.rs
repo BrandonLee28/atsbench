@@ -16,6 +16,10 @@ pub fn job_spec(spec: &JobSpec, human: bool) -> Result<(), String> {
     if !human {
         return json(spec);
     }
+    print(&job_spec_lines(spec).join("\n"))
+}
+
+fn job_spec_lines(spec: &JobSpec) -> Vec<String> {
     let mut lines = vec![
         format!("Target title: {}", spec.target_title),
         format!("Required skills: {}", spec.required_skills.join(", ")),
@@ -27,7 +31,7 @@ pub fn job_spec(spec: &JobSpec, human: bool) -> Result<(), String> {
     if let Some(education) = &spec.education {
         lines.push(format!("Education: {education}"));
     }
-    print(&lines.join("\n"))
+    lines
 }
 
 pub fn parsed_resume(resume: &ParsedResume, human: bool) -> Result<(), String> {
@@ -84,7 +88,7 @@ pub fn benchmark(report: &crate::model::BenchmarkReport, human: bool) -> Result<
                 report: &'a BenchmarkReport,
                 vendor: &'a str,
                 score: u32,
-                category_scores: &'a CategoryScores,
+                category_scores: &'a CategoryScores<Option<u32>>,
                 diagnostics: &'a [Diagnostic],
             }
             return json(&SingleVendorReport {
@@ -109,6 +113,15 @@ pub fn benchmark(report: &crate::model::BenchmarkReport, human: bool) -> Result<
             report.parsed_resume.layout_checks.label()
         ),
     ];
+    lines.push(String::new());
+    lines.push("Job requirements used".to_owned());
+    lines.extend(job_spec_lines(&report.job_spec));
+    if let Some(warning) = &report.job_warning {
+        lines.push(format!(
+            "[warning] {} {}",
+            warning.explanation, warning.fix_hint
+        ));
+    }
     for vendor in &report.vendors {
         lines.push(String::new());
         lines.push(format!(
@@ -123,7 +136,10 @@ pub fn benchmark(report: &crate::model::BenchmarkReport, human: bool) -> Result<
         ));
         lines.push(format!(
             "  Skill coverage: {}",
-            vendor.category_scores.skill_coverage
+            vendor.category_scores.skill_coverage.map_or_else(
+                || "Not assessed".to_owned(),
+                |coverage| coverage.to_string(),
+            )
         ));
         lines.push(format!(
             "  Title & experience alignment: {}",
