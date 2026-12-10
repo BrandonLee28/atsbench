@@ -480,3 +480,95 @@ fn taxonomy_override_changes_matching_without_removing_other_bundled_skills() {
     assert!(skills.contains(&Value::from("Kubernetes")));
     assert!(after["score"].as_u64() > before["score"].as_u64());
 }
+
+#[test]
+fn raw_posting_extraction_reports_job_spec() {
+    let file = "file=tests/fixtures/raw-strong.txt";
+    let output = run(&["jd", file, "json"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        json(&output),
+        serde_json::json!({
+            "target_title": "Software Engineer",
+            "required_skills": ["Kubernetes", "PostgreSQL", "TypeScript"],
+            "preferred_skills": ["CI/CD", "React", "Rust"],
+            "min_years_experience": 4.0,
+            "education": "Bachelor's degree in Computer Science"
+        })
+    );
+    assert_eq!(run(&["jd", file]).stdout, output.stdout);
+    let human = run(&["jd", file, "human"]);
+    assert_eq!(human.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&human.stdout).contains("Minimum experience: 4 years"));
+}
+
+#[test]
+fn raw_postings_calibrate_scores_and_accept_stdin() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let strong = run(&["score", RESUME, "jd=tests/fixtures/raw-strong.txt"]);
+    let partial = run(&["score", RESUME, "jd=tests/fixtures/raw-partial.txt"]);
+    let weak = run(&["score", RESUME, "jd=tests/fixtures/raw-weak.txt"]);
+    assert_eq!(strong.status.code(), Some(0));
+    assert_eq!(partial.status.code(), Some(1));
+    assert_eq!(weak.status.code(), Some(1));
+    for vendor in 0..3 {
+        let score = |output| json(output)["vendors"][vendor]["score"].as_u64().unwrap();
+        assert!(score(&strong) > score(&partial));
+        assert!(score(&partial) > score(&weak));
+    }
+
+    let mut child = cli()
+        .args(["score", RESUME, "jd=-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(include_bytes!("fixtures/raw-strong.txt"))
+        .unwrap();
+    let stdin = child.wait_with_output().unwrap();
+    assert_eq!(stdin.status.code(), Some(0));
+    assert_eq!(stdin.stdout, strong.stdout);
+
+    let both = run(&["score", RESUME, STRONG, "jd=-"]);
+    let neither = run(&["score", RESUME]);
+    for invalid in [both, neither] {
+        assert_eq!(invalid.status.code(), Some(2));
+        let error = String::from_utf8_lossy(&invalid.stderr);
+        assert!(
+            error.contains("exactly one") && error.contains("jd=") && error.contains("jd-spec=")
+        );
+    }
+}
+
+#[test]
+fn raw_posting_matches_resume_skill_aliases() {
+    let report = run(&[
+        "score",
+        "resume=tests/fixtures/raw-alias-resume.md",
+        "jd=tests/fixtures/raw-strong.txt",
+        "vendor=ashby",
+    ]);
+    assert_eq!(report.status.code(), Some(0));
+    let report = json(&report);
+    let canonical = json(&run(&[
+        "score",
+        RESUME,
+        "jd=tests/fixtures/raw-strong.txt",
+        "vendor=ashby",
+    ]));
+    assert_eq!(
+        report["category_scores"]["skill_coverage"],
+        canonical["category_scores"]["skill_coverage"]
+    );
+    assert!(!report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|diagnostic| { diagnostic["code"] == "missing_required_skill" }));
+}

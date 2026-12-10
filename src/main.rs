@@ -3,6 +3,7 @@ mod ingest;
 mod matcher;
 mod model;
 mod parse;
+mod posting;
 mod report;
 mod score;
 mod taxonomy;

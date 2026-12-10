@@ -75,7 +75,7 @@ pub fn compare(resume: &ParsedResume, spec: &JobSpec, taxonomy: &SkillTaxonomy) 
         resume
             .sections
             .get("education")
-            .is_some_and(|text| mentions(text, requirement))
+            .is_some_and(|text| crate::posting::education_matches(text, requirement))
     });
     Matches {
         required_total: required.len(),

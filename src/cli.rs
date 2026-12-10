@@ -1,4 +1,4 @@
-use crate::{ingest, parse, report, score, taxonomy::SkillTaxonomy, vendor};
+use crate::{ingest, parse, posting, report, score, taxonomy::SkillTaxonomy, vendor};
 use std::{
     collections::BTreeMap,
     env,
@@ -7,8 +7,9 @@ use std::{
 
 const HELP: &str = "Usage:
   atsbench parse resume=<file> [json|human]
-  atsbench score resume=<file> jd-spec=<file|-> [min=80] [vendor=<name|alias|all>]
+  atsbench score resume=<file> (jd=<file|-> | jd-spec=<file|->) [min=80] [vendor=<name|alias|all>]
                  [vendor-file=<JSON file>] [taxonomy=<JSON file>] [json|human]
+  atsbench jd file=<file|-> [taxonomy=<JSON file>] [json|human]
   atsbench vendors [json|human]
   atsbench -h|--help
   atsbench -V|--version
@@ -32,10 +33,12 @@ pub fn run() -> Result<u8, String> {
         ("-V" | "--version", []) => {
             return report::print(concat!("atsbench ", env!("CARGO_PKG_VERSION"))).map(|()| 0)
         }
-        ("parse" | "score" | "vendors", [flag]) if matches!(flag.as_str(), "-h" | "--help") => {
+        ("parse" | "score" | "jd" | "vendors", [flag])
+            if matches!(flag.as_str(), "-h" | "--help") =>
+        {
             return report::print(HELP).map(|()| 0)
         }
-        ("parse" | "score" | "vendors", _) => {}
+        ("parse" | "score" | "jd" | "vendors", _) => {}
         _ => return Err(format!("unknown command {command:?}; see --help")),
     }
 
@@ -54,9 +57,10 @@ pub fn run() -> Result<u8, String> {
                     .ok_or_else(|| format!("unknown flag {arg:?}"))?;
                 let allowed = match command.as_str() {
                     "parse" => key == "resume",
+                    "jd" => matches!(key, "file" | "taxonomy"),
                     "score" => matches!(
                         key,
-                        "resume" | "jd-spec" | "min" | "vendor" | "vendor-file" | "taxonomy"
+                        "resume" | "jd" | "jd-spec" | "min" | "vendor" | "vendor-file" | "taxonomy"
                     ),
                     _ => false,
                 };
@@ -75,6 +79,22 @@ pub fn run() -> Result<u8, String> {
         return report::vendors(&vendor::bundled(), human).map(|()| 0);
     }
 
+    let job_input = if command == "score" {
+        match (params.get("jd"), params.get("jd-spec")) {
+            (Some(path), None) => Some((*path, true)),
+            (None, Some(path)) => Some((*path, false)),
+            (None, None) => return Err("missing jd-spec= or jd=; supply exactly one".to_owned()),
+            (Some(_), Some(_)) => return Err("supply exactly one of jd= and jd-spec=".to_owned()),
+        }
+    } else {
+        None
+    };
+    let taxonomy = SkillTaxonomy::with_override(params.get("taxonomy").copied())?;
+    if command == "jd" {
+        let path = params.get("file").ok_or("missing file=<file|->")?;
+        return report::job_spec(&posting::read(path, &taxonomy)?, human).map(|()| 0);
+    }
+
     let path = params.get("resume").ok_or("missing resume=<file>")?;
     let threshold = params.get("min").map_or(Ok(80), |value| {
         value
@@ -83,18 +103,19 @@ pub fn run() -> Result<u8, String> {
             .filter(|score| *score <= 100)
             .ok_or("min= must be an integer from 0 to 100")
     })?;
-    let taxonomy = SkillTaxonomy::with_override(params.get("taxonomy").copied())?;
     let resume = parse::resume(ingest::resume(path)?, &taxonomy);
-    if command == "parse" {
+    let Some((spec_path, raw)) = job_input else {
         return report::parsed_resume(&resume, human).map(|()| 0);
-    }
-
-    let spec_path = params.get("jd-spec").ok_or("missing jd-spec=<file|->")?;
+    };
     let profiles = vendor::select(
         params.get("vendor").copied(),
         params.get("vendor-file").copied(),
     )?;
-    let spec = ingest::job_spec(spec_path)?;
+    let spec = if raw {
+        posting::read(spec_path, &taxonomy)?
+    } else {
+        ingest::job_spec(spec_path)?
+    };
     let matches = crate::matcher::compare(&resume, &spec, &taxonomy);
     let benchmark = score::evaluate(resume, &matches, threshold, &profiles);
     let failed = matches!(benchmark.verdict, crate::model::Verdict::Fail);

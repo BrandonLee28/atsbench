@@ -60,12 +60,19 @@ impl SkillTaxonomy {
     }
 
     pub fn extract(&self, text: &str) -> Vec<String> {
+        let lower = text.to_lowercase();
         self.0
             .iter()
             .filter(|(name, aliases)| {
                 std::iter::once(name.as_str())
                     .chain(aliases.iter().map(String::as_str))
-                    .any(|term| mentions(text, term))
+                    .any(|term| {
+                        // In prose, lowercase "go" is usually a verb.
+                        if matches!(term, "Go" | "C") {
+                            return occurrences(text, term).next().is_some();
+                        }
+                        occurrences(&lower, &term.to_lowercase()).next().is_some()
+                    })
             })
             .map(|(name, _)| name.clone())
             .collect()
@@ -78,14 +85,20 @@ pub fn mentions(text: &str, term: &str) -> bool {
         .is_some()
 }
 
-// Both inputs must be lowercased before matching.
+// Matching is case-sensitive. Callers can pass lowercased inputs.
 pub fn occurrences<'a>(text: &'a str, term: &'a str) -> impl Iterator<Item = usize> + 'a {
     let is_skill_char = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '+' | '#');
     text.match_indices(term)
         .filter_map(move |(start, matched)| {
             let end = start + matched.len();
-            (!text[..start].chars().next_back().is_some_and(is_skill_char)
-                && !text[end..].chars().next().is_some_and(is_skill_char))
+            let mut before = text[..start].chars().rev();
+            let mut after = text[end..].chars();
+            let left = before.next();
+            let right = after.next();
+            (!left.is_some_and(is_skill_char)
+                && !(left == Some('.') && before.next().is_some_and(is_skill_char))
+                && !right.is_some_and(is_skill_char)
+                && !(right == Some('.') && after.next().is_some_and(is_skill_char)))
             .then_some(start)
         })
 }

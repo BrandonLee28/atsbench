@@ -1,0 +1,14 @@
+# Software Engineer
+
+## Responsibilities
+Improve our Docker deployment pipeline.
+
+## Minimum Qualifications
+- Experience with TypeScript, Kubernetes, and PostgreSQL.
+- 4+ years of software engineering experience.
+- Bachelor's degree in Computer Science or equivalent experience.
+- Rust is a plus.
+
+## Preferred Qualifications
+- CI/CD
+- React.js preferred.

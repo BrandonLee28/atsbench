@@ -75,19 +75,23 @@ pub fn read_text(path: &str, kind: &str) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| format!("cannot read {kind} {path:?}: {error}"))
 }
 
-pub fn job_spec(path: &str) -> Result<crate::model::JobSpec, String> {
+pub fn read_job_input(path: &str, kind: &str) -> Result<String, String> {
     use std::io::{self, Read};
 
-    let text = if path == "-" {
+    if path == "-" {
         let mut text = String::new();
         io::stdin()
             .lock()
             .read_to_string(&mut text)
-            .map_err(|error| format!("cannot read Job Spec from stdin: {error}"))?;
-        text
+            .map_err(|error| format!("cannot read {kind} from stdin: {error}"))?;
+        Ok(text)
     } else {
-        read_text(path, "Job Spec")?
-    };
+        read_text(path, kind)
+    }
+}
+
+pub fn job_spec(path: &str) -> Result<crate::model::JobSpec, String> {
+    let text = read_job_input(path, "Job Spec")?;
 
     let mut spec: crate::model::JobSpec = serde_json::from_str(&text)
         .map_err(|error| format!("invalid Job Spec JSON from {path:?}: {error}"))?;

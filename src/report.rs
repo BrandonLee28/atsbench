@@ -1,4 +1,4 @@
-use crate::model::{LayoutChecks, ParsedResume};
+use crate::model::{JobSpec, LayoutChecks, ParsedResume};
 use serde::Serialize;
 use std::io::{self, Write};
 
@@ -10,6 +10,24 @@ pub fn json(value: &impl Serialize) -> Result<(), String> {
 pub fn print(value: &str) -> Result<(), String> {
     writeln!(io::stdout().lock(), "{value}")
         .map_err(|error| format!("cannot write output: {error}"))
+}
+
+pub fn job_spec(spec: &JobSpec, human: bool) -> Result<(), String> {
+    if !human {
+        return json(spec);
+    }
+    let mut lines = vec![
+        format!("Target title: {}", spec.target_title),
+        format!("Required skills: {}", spec.required_skills.join(", ")),
+        format!("Preferred skills: {}", spec.preferred_skills.join(", ")),
+    ];
+    if let Some(years) = spec.min_years_experience {
+        lines.push(format!("Minimum experience: {years} years"));
+    }
+    if let Some(education) = &spec.education {
+        lines.push(format!("Education: {education}"));
+    }
+    print(&lines.join("\n"))
 }
 
 pub fn parsed_resume(resume: &ParsedResume, human: bool) -> Result<(), String> {

@@ -59,7 +59,7 @@ pub struct Employment {
     pub end: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct JobSpec {
     pub target_title: String,
