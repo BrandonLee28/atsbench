@@ -110,13 +110,26 @@ pub fn benchmark(report: &crate::model::BenchmarkReport, human: bool) -> Result<
         ),
     ];
     for vendor in &report.vendors {
+        lines.push(String::new());
         lines.push(format!(
             "{} · {} · {}/100",
             verdict_label(vendor.verdict),
             vendor.vendor,
             vendor.score
         ));
-        lines.push(category_values(&vendor.category_scores));
+        lines.push(format!(
+            "  Parseability: {}",
+            vendor.category_scores.parseability
+        ));
+        lines.push(format!(
+            "  Skill coverage: {}",
+            vendor.category_scores.skill_coverage
+        ));
+        lines.push(format!(
+            "  Title & experience alignment: {}",
+            vendor.category_scores.title_experience_alignment
+        ));
+        lines.push(format!("  Hygiene: {}", vendor.category_scores.hygiene));
         for diagnostic in &vendor.diagnostics {
             let severity = match diagnostic.severity {
                 Severity::Blocker => "blocker",
@@ -124,7 +137,7 @@ pub fn benchmark(report: &crate::model::BenchmarkReport, human: bool) -> Result<
                 Severity::Info => "info",
             };
             lines.push(format!(
-                "[{severity}] {}: {} {}",
+                "  [{severity}] {}: {} {}",
                 diagnostic.code, diagnostic.explanation, diagnostic.fix_hint
             ));
         }
