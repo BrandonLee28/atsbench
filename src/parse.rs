@@ -3,7 +3,13 @@ use crate::taxonomy::SkillTaxonomy;
 use regex::Regex;
 use std::collections::BTreeMap;
 
-pub fn resume(text: String, taxonomy: &SkillTaxonomy) -> ParsedResume {
+pub fn resume(input: crate::ingest::Resume, taxonomy: &SkillTaxonomy) -> ParsedResume {
+    let text = input.text;
+    let layout_checks = match &input.binary_layout {
+        None => LayoutChecks::Skipped,
+        Some(findings) if findings.is_empty() => LayoutChecks::Passed,
+        Some(_) => LayoutChecks::Failed,
+    };
     let contact = contact(&text);
     let mut sections = BTreeMap::<_, String>::new();
     let mut section = None;
@@ -52,7 +58,9 @@ pub fn resume(text: String, taxonomy: &SkillTaxonomy) -> ParsedResume {
     let skills = taxonomy.extract(&text);
     ParsedResume {
         text,
-        layout_checks: LayoutChecks::Skipped,
+        layout_checks,
+        layout_diagnostics: input.binary_layout.unwrap_or_default(),
+        page_count: input.page_count,
         contact,
         sections,
         employment: jobs,
@@ -68,7 +76,7 @@ fn find(text: &str, pattern: &str) -> Option<String> {
         .map(|value| value.as_str().trim_end_matches(['.', ',', ';']).to_owned())
 }
 
-fn contact(text: &str) -> Contact {
+pub(crate) fn contact(text: &str) -> Contact {
     let phone_pattern = Regex::new(r"(?m)(?:^|[^0-9\w+./-])(\+?(?:[0-9]{1,3}[ .-])?(?:\([0-9]{2,4}\)|[0-9]{3})[ .-]?[0-9]{3}[ .-]?[0-9]{4})(?:$|[^0-9\w./-])")
         .expect("phone pattern");
     Contact {

@@ -13,6 +13,12 @@ pub const GATE_CODES: &[&str] = &[
     "missing_contact",
     "missing_dated_experience",
     "text_layout_trap",
+    "empty_text_layer",
+    "pdf_multi_column",
+    "pdf_fragmented_layout",
+    "pdf_broken_unicode",
+    "header_footer_contact",
+    "pdf_excessive_pages",
     "nonstandard_experience_heading",
     "missing_required_skill",
     "missing_preferred_skill",
@@ -105,6 +111,20 @@ fn evaluate_vendor(
         });
     };
 
+    for diagnostic in &resume.layout_diagnostics {
+        add(
+            diagnostic.code,
+            diagnostic.severity,
+            diagnostic.category,
+            diagnostic.explanation.clone(),
+            diagnostic.fix_hint,
+        );
+    }
+    let binary_penalties = resume
+        .layout_diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code != "pdf_excessive_pages")
+        .count() as u32;
     let has_text = !resume.text.trim().is_empty();
     let has_contact = resume.contact.email.is_some() || resume.contact.phone.is_some();
     let has_experience = !resume.employment.is_empty();
@@ -114,7 +134,7 @@ fn evaluate_vendor(
             Severity::Warning,
             "parseability",
             "The Resume contains no text.".to_owned(),
-            "Provide a Markdown or plain-text Resume with candidate details.",
+            "Provide a Resume with selectable text and candidate details.",
         );
     }
     if !has_contact {
@@ -272,7 +292,9 @@ fn evaluate_vendor(
         parseability: if has_text {
             (50_u32 + 30 * u32::from(has_contact) + 20 * u32::from(has_experience)).saturating_sub(
                 vendor.layout_penalty
-                    * (u32::from(layout_trap) + u32::from(resume.nonstandard_experience_heading)),
+                    * (u32::from(layout_trap)
+                        + u32::from(resume.nonstandard_experience_heading)
+                        + binary_penalties),
             )
         } else {
             0

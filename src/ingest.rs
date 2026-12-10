@@ -1,18 +1,69 @@
 use std::{fs, path::Path};
 
-pub fn resume(path: &str) -> Result<String, String> {
+mod pdf;
+
+use crate::model::{Diagnostic, Severity};
+
+#[derive(Default)]
+pub struct Resume {
+    pub text: String,
+    pub binary_layout: Option<Vec<Diagnostic>>,
+    pub page_count: Option<usize>,
+}
+
+fn finding(
+    code: &'static str,
+    explanation: impl Into<String>,
+    fix_hint: &'static str,
+) -> Diagnostic {
+    Diagnostic {
+        code,
+        severity: if code == "empty_text_layer" {
+            Severity::Blocker
+        } else {
+            Severity::Warning
+        },
+        category: "parseability",
+        explanation: explanation.into(),
+        fix_hint,
+    }
+}
+
+pub fn resume(path: &str) -> Result<Resume, String> {
     let extension = Path::new(path).extension().and_then(|value| value.to_str());
+    if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) {
+        return pdf::read(path).map_err(|error| format!("cannot parse PDF {path:?}: {error}"));
+    }
     if extension.is_some_and(|ext| {
         !["md", "markdown", "txt", "text"]
             .iter()
             .any(|value| ext.eq_ignore_ascii_case(value))
     }) {
         return Err(format!(
-            "unsupported Resume format for {path:?}; use Markdown or plain text"
+            "unsupported Resume format for {path:?}; use PDF, Markdown, or plain text"
         ));
     }
 
-    read_text(path, "Resume")
+    Ok(Resume {
+        text: read_text(path, "Resume")?,
+        ..Resume::default()
+    })
+}
+
+fn peripheral_contact(body: &str, periphery: &str) -> bool {
+    if periphery.is_empty() {
+        return false;
+    }
+    let body = crate::parse::contact(body);
+    let periphery = crate::parse::contact(periphery);
+    [
+        (body.email, periphery.email),
+        (body.phone, periphery.phone),
+        (body.linkedin, periphery.linkedin),
+        (body.github, periphery.github),
+    ]
+    .into_iter()
+    .any(|(body, periphery)| body.is_none() && periphery.is_some())
 }
 
 pub fn read_text(path: &str, kind: &str) -> Result<String, String> {

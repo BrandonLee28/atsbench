@@ -18,7 +18,7 @@ pub fn parsed_resume(resume: &ParsedResume, human: bool) -> Result<(), String> {
     }
     let mut lines = vec![
         "Parsed Resume".to_owned(),
-        "Binary layout checks: skipped".to_owned(),
+        format!("Binary layout checks: {}", resume.layout_checks.label()),
     ];
     for (label, value) in [
         ("Email", &resume.contact.email),
@@ -48,6 +48,9 @@ pub fn parsed_resume(resume: &ParsedResume, human: bool) -> Result<(), String> {
             job.start,
             job.end
         ));
+    }
+    if resume.page_count.is_some() || !resume.layout_diagnostics.is_empty() {
+        lines.push(format!("\nExtracted text\n{}", resume.text));
     }
     print(&lines.join("\n"))
 }
@@ -83,7 +86,10 @@ pub fn benchmark(report: &crate::model::BenchmarkReport, human: bool) -> Result<
             verdict_label(report.verdict),
             report.minimum_score
         ),
-        "Binary layout checks: skipped".to_owned(),
+        format!(
+            "Binary layout checks: {}",
+            report.parsed_resume.layout_checks.label()
+        ),
     ];
     for vendor in &report.vendors {
         lines.push(format!(
@@ -156,7 +162,7 @@ pub fn vendors(profiles: &[crate::vendor::VendorProfile], human: bool) -> Result
         lines.push(format!("  Weights · {}", category_values(&profile.weights)));
         lines.push(format!("  Hard-fail gates: {gates}"));
         lines.push(format!(
-            "  Text layout penalty: {} points",
+            "  Layout penalty: {} points",
             profile.layout_penalty
         ));
     }

@@ -5,6 +5,10 @@ use std::collections::BTreeMap;
 pub struct ParsedResume {
     pub text: String,
     pub layout_checks: LayoutChecks,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layout_diagnostics: Vec<Diagnostic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_count: Option<usize>,
     pub contact: Contact,
     pub sections: BTreeMap<&'static str, String>,
     pub employment: Vec<Employment>,
@@ -17,6 +21,18 @@ pub struct ParsedResume {
 #[serde(rename_all = "snake_case")]
 pub enum LayoutChecks {
     Skipped,
+    Passed,
+    Failed,
+}
+
+impl LayoutChecks {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Skipped => "skipped",
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+        }
+    }
 }
 
 #[derive(Serialize)]
