@@ -1,4 +1,4 @@
-use crate::{ingest, parse, report, score, taxonomy::SkillTaxonomy};
+use crate::{ingest, parse, report, score, taxonomy::SkillTaxonomy, vendor};
 use std::{
     collections::BTreeMap,
     env,
@@ -7,9 +7,15 @@ use std::{
 
 const HELP: &str = "Usage:
   atsbench parse resume=<file> [json|human]
-  atsbench score resume=<file> jd-spec=<file|-> [min=80] [json|human]
+  atsbench score resume=<file> jd-spec=<file|-> [min=80] [vendor=<name|alias|all>]
+                 [vendor-file=<JSON file>] [taxonomy=<JSON file>] [json|human]
+  atsbench vendors [json|human]
   atsbench -h|--help
-  atsbench -V|--version";
+  atsbench -V|--version
+
+Scoring defaults to all bundled Vendor Profiles. vendor-file= replaces a
+profile of the same name or adds a profile selectable by name. taxonomy=
+adds or replaces skill entries.";
 
 pub fn run() -> Result<u8, String> {
     let mut args = env::args_os().skip(1).map(|arg| {
@@ -26,10 +32,10 @@ pub fn run() -> Result<u8, String> {
         ("-V" | "--version", []) => {
             return report::print(concat!("atsbench ", env!("CARGO_PKG_VERSION"))).map(|()| 0)
         }
-        ("parse" | "score", [flag]) if matches!(flag.as_str(), "-h" | "--help") => {
+        ("parse" | "score" | "vendors", [flag]) if matches!(flag.as_str(), "-h" | "--help") => {
             return report::print(HELP).map(|()| 0)
         }
-        ("parse" | "score", _) => {}
+        ("parse" | "score" | "vendors", _) => {}
         _ => return Err(format!("unknown command {command:?}; see --help")),
     }
 
@@ -46,7 +52,15 @@ pub fn run() -> Result<u8, String> {
                 let (key, value) = arg
                     .split_once('=')
                     .ok_or_else(|| format!("unknown flag {arg:?}"))?;
-                if key != "resume" && !(command == "score" && matches!(key, "jd-spec" | "min")) {
+                let allowed = match command.as_str() {
+                    "parse" => key == "resume",
+                    "score" => matches!(
+                        key,
+                        "resume" | "jd-spec" | "min" | "vendor" | "vendor-file" | "taxonomy"
+                    ),
+                    _ => false,
+                };
+                if !allowed {
                     return Err(format!("unknown parameter {key:?}"));
                 }
                 if value.is_empty() || params.insert(key, value).is_some() {
@@ -54,6 +68,11 @@ pub fn run() -> Result<u8, String> {
                 }
             }
         }
+    }
+
+    let human = human.unwrap_or_else(|| io::stdout().is_terminal());
+    if command == "vendors" {
+        return report::vendors(&vendor::bundled(), human).map(|()| 0);
     }
 
     let path = params.get("resume").ok_or("missing resume=<file>")?;
@@ -64,17 +83,20 @@ pub fn run() -> Result<u8, String> {
             .filter(|score| *score <= 100)
             .ok_or("min= must be an integer from 0 to 100")
     })?;
-    let taxonomy = SkillTaxonomy::bundled();
+    let taxonomy = SkillTaxonomy::with_override(params.get("taxonomy").copied())?;
     let resume = parse::resume(ingest::resume(path)?, &taxonomy);
-    let human = human.unwrap_or_else(|| io::stdout().is_terminal());
     if command == "parse" {
         return report::parsed_resume(&resume, human).map(|()| 0);
     }
 
     let spec_path = params.get("jd-spec").ok_or("missing jd-spec=<file|->")?;
+    let profiles = vendor::select(
+        params.get("vendor").copied(),
+        params.get("vendor-file").copied(),
+    )?;
     let spec = ingest::job_spec(spec_path)?;
     let matches = crate::matcher::compare(&resume, &spec, &taxonomy);
-    let benchmark = score::evaluate(resume, matches, threshold, &crate::vendor::workday());
+    let benchmark = score::evaluate(resume, &matches, threshold, &profiles);
     let failed = matches!(benchmark.verdict, crate::model::Verdict::Fail);
     report::benchmark(&benchmark, human)?;
     Ok(u8::from(failed))

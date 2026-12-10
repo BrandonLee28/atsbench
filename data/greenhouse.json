@@ -1,0 +1,20 @@
+{
+  "name": "greenhouse",
+  "aliases": [
+    "lever"
+  ],
+  "weights": {
+    "parseability": 25,
+    "skill_coverage": 35,
+    "title_experience_alignment": 25,
+    "hygiene": 15
+  },
+  "gates": [
+    "empty_resume"
+  ],
+  "layout_penalty": 15,
+  "exact_keyword_weight": 20,
+  "exact_title": false,
+  "title_weight": 3,
+  "impact_weight": 0
+}

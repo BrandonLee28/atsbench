@@ -1,0 +1,10 @@
+{
+  "name": "workday",
+  "weights": {
+    "parseability": 0,
+    "skill_coverage": 0,
+    "title_experience_alignment": 0,
+    "hygiene": 100
+  },
+  "gates": []
+}

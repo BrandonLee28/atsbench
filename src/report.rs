@@ -53,31 +53,111 @@ pub fn parsed_resume(resume: &ParsedResume, human: bool) -> Result<(), String> {
 }
 
 pub fn benchmark(report: &crate::model::BenchmarkReport, human: bool) -> Result<(), String> {
-    use crate::model::{Severity, Verdict};
+    use crate::model::{BenchmarkReport, CategoryScores, Diagnostic, Severity};
 
     if !human {
+        if let [vendor] = report.vendors.as_slice() {
+            #[derive(Serialize)]
+            struct SingleVendorReport<'a> {
+                #[serde(flatten)]
+                report: &'a BenchmarkReport,
+                vendor: &'a str,
+                score: u32,
+                category_scores: &'a CategoryScores,
+                diagnostics: &'a [Diagnostic],
+            }
+            return json(&SingleVendorReport {
+                report,
+                vendor: &vendor.vendor,
+                score: vendor.score,
+                category_scores: &vendor.category_scores,
+                diagnostics: &vendor.diagnostics,
+            });
+        }
         return json(report);
     }
-    let verdict = match report.verdict {
-        Verdict::Pass => "PASS",
-        Verdict::Fail => "FAIL",
-    };
-    let scores = &report.category_scores;
+
     let mut lines = vec![
-        format!("{verdict} · {} · {}/100 (minimum {})", report.vendor, report.score, report.minimum_score),
-        format!("Parseability: {} · Skill coverage: {} · Title & experience alignment: {} · Hygiene: {}",
-            scores.parseability, scores.skill_coverage, scores.title_experience_alignment, scores.hygiene),
+        format!(
+            "{} · Minimum score {}/100",
+            verdict_label(report.verdict),
+            report.minimum_score
+        ),
         "Binary layout checks: skipped".to_owned(),
     ];
-    for diagnostic in &report.diagnostics {
-        let severity = match diagnostic.severity {
-            Severity::Blocker => "blocker",
-            Severity::Warning => "warning",
-            Severity::Info => "info",
-        };
+    for vendor in &report.vendors {
         lines.push(format!(
-            "[{severity}] {}: {} {}",
-            diagnostic.code, diagnostic.explanation, diagnostic.fix_hint
+            "{} · {} · {}/100",
+            verdict_label(vendor.verdict),
+            vendor.vendor,
+            vendor.score
+        ));
+        lines.push(category_values(&vendor.category_scores));
+        for diagnostic in &vendor.diagnostics {
+            let severity = match diagnostic.severity {
+                Severity::Blocker => "blocker",
+                Severity::Warning => "warning",
+                Severity::Info => "info",
+            };
+            lines.push(format!(
+                "[{severity}] {}: {} {}",
+                diagnostic.code, diagnostic.explanation, diagnostic.fix_hint
+            ));
+        }
+    }
+    print(&lines.join("\n"))
+}
+
+fn verdict_label(verdict: crate::model::Verdict) -> &'static str {
+    match verdict {
+        crate::model::Verdict::Pass => "PASS",
+        crate::model::Verdict::Fail => "FAIL",
+    }
+}
+
+fn category_values(scores: &crate::model::CategoryScores) -> String {
+    format!(
+        "Parseability: {} · Skill coverage: {} · Title & experience alignment: {} · Hygiene: {}",
+        scores.parseability,
+        scores.skill_coverage,
+        scores.title_experience_alignment,
+        scores.hygiene
+    )
+}
+
+pub fn vendors(profiles: &[crate::vendor::VendorProfile], human: bool) -> Result<(), String> {
+    use crate::vendor::DESCRIPTION;
+
+    if !human {
+        #[derive(Serialize)]
+        struct VendorList<'a> {
+            description: &'static str,
+            vendors: &'a [crate::vendor::VendorProfile],
+        }
+        return json(&VendorList {
+            description: DESCRIPTION,
+            vendors: profiles,
+        });
+    }
+
+    let mut lines = vec![DESCRIPTION.to_owned()];
+    for profile in profiles {
+        let aliases = if profile.aliases.is_empty() {
+            "none".to_owned()
+        } else {
+            profile.aliases.join(", ")
+        };
+        let gates = if profile.gates.is_empty() {
+            "none".to_owned()
+        } else {
+            profile.gates.join(", ")
+        };
+        lines.push(format!("{} (aliases: {aliases})", profile.name));
+        lines.push(format!("  Weights · {}", category_values(&profile.weights)));
+        lines.push(format!("  Hard-fail gates: {gates}"));
+        lines.push(format!(
+            "  Text layout penalty: {} points",
+            profile.layout_penalty
         ));
     }
     print(&lines.join("\n"))

@@ -9,6 +9,8 @@ pub struct ParsedResume {
     pub sections: BTreeMap<&'static str, String>,
     pub employment: Vec<Employment>,
     pub skills: Vec<String>,
+    #[serde(skip)]
+    pub nonstandard_experience_heading: bool,
 }
 
 #[derive(Serialize)]
@@ -64,7 +66,7 @@ pub struct Diagnostic {
     pub fix_hint: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Pass,
@@ -72,6 +74,7 @@ pub enum Verdict {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CategoryScores {
     pub parseability: u32,
     pub skill_coverage: u32,
@@ -81,11 +84,17 @@ pub struct CategoryScores {
 
 #[derive(Serialize)]
 pub struct BenchmarkReport {
+    pub verdict: Verdict,
+    pub minimum_score: u32,
+    pub parsed_resume: ParsedResume,
+    pub vendors: Vec<VendorResult>,
+}
+
+#[derive(Serialize)]
+pub struct VendorResult {
     pub vendor: String,
     pub verdict: Verdict,
     pub score: u32,
-    pub minimum_score: u32,
     pub category_scores: CategoryScores,
-    pub parsed_resume: ParsedResume,
     pub diagnostics: Vec<Diagnostic>,
 }

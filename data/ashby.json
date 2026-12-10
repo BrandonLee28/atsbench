@@ -1,0 +1,18 @@
+{
+  "name": "ashby",
+  "aliases": [],
+  "weights": {
+    "parseability": 15,
+    "skill_coverage": 50,
+    "title_experience_alignment": 25,
+    "hygiene": 10
+  },
+  "gates": [
+    "empty_resume"
+  ],
+  "layout_penalty": 5,
+  "exact_keyword_weight": 0,
+  "exact_title": false,
+  "title_weight": 2,
+  "impact_weight": 2
+}

@@ -7,6 +7,7 @@ pub fn resume(text: String, taxonomy: &SkillTaxonomy) -> ParsedResume {
     let contact = contact(&text);
     let mut sections = BTreeMap::<_, String>::new();
     let mut section = None;
+    let mut unrecognized_section = String::new();
     for line in text.lines() {
         let heading = clean_heading(line)
             .trim_end_matches(':')
@@ -24,26 +25,39 @@ pub fn resume(text: String, taxonomy: &SkillTaxonomy) -> ParsedResume {
         if let Some(name) = recognized {
             section = Some(name);
             sections.entry(name).or_default();
+        } else if line.trim_start().starts_with("## ") && section != Some("experience") {
+            section = None;
+            unrecognized_section.push_str(line);
+            unrecognized_section.push('\n');
         } else if let Some(name) = section {
             let content = sections.get_mut(name).expect("active section");
             if !content.is_empty() {
                 content.push('\n');
             }
             content.push_str(line);
+        } else {
+            unrecognized_section.push_str(line);
+            unrecognized_section.push('\n');
         }
     }
 
-    let employment = sections
+    let mut jobs = sections
         .get("experience")
         .map_or_else(Vec::new, |value| employment(value));
+    let mut nonstandard_experience_heading = false;
+    if jobs.is_empty() {
+        jobs = employment(&unrecognized_section);
+        nonstandard_experience_heading = !jobs.is_empty();
+    }
     let skills = taxonomy.extract(&text);
     ParsedResume {
         text,
         layout_checks: LayoutChecks::Skipped,
         contact,
         sections,
-        employment,
+        employment: jobs,
         skills,
+        nonstandard_experience_heading,
     }
 }
 

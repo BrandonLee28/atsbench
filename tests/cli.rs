@@ -53,16 +53,26 @@ fn scoring_is_deterministic_and_accepts_stdin() {
     assert_eq!(file.status.code(), Some(0));
     let report = json(&file);
     assert_eq!(report["verdict"], "pass");
-    assert_eq!(report["vendor"], "workday");
+    let vendors = report["vendors"].as_array().unwrap();
+    assert_eq!(vendors.len(), 3);
+    assert_eq!(vendors[0]["vendor"], "workday");
+    assert_eq!(vendors[1]["vendor"], "greenhouse");
+    assert_eq!(vendors[2]["vendor"], "ashby");
+    for vendor in vendors {
+        assert_eq!(vendor["verdict"], "pass");
+        assert!(vendor["score"]
+            .as_u64()
+            .is_some_and(|score| (80..100).contains(&score)));
+        assert_eq!(vendor["category_scores"]["parseability"], 100);
+        assert!(has_diagnostic(vendor, "missing_preferred_skill", "info"));
+    }
     assert_eq!(report["minimum_score"], 80);
-    assert!(report["score"]
-        .as_u64()
-        .is_some_and(|score| (80..100).contains(&score)));
-    assert_eq!(report["category_scores"]["parseability"], 100);
     assert_eq!(report["parsed_resume"]["layout_checks"], "skipped");
-    assert_eq!(report["diagnostics"][0]["code"], "missing_preferred_skill");
-    assert_eq!(report["diagnostics"][0]["severity"], "info");
-    assert!(report["diagnostics"][0]["fix_hint"].is_string());
+    assert!(vendors[0]["diagnostics"][0]["fix_hint"].is_string());
+    assert_eq!(
+        run(&["score", RESUME, STRONG, "vendor=all"]).stdout,
+        file.stdout
+    );
 
     let mut child = cli()
         .args(["score", RESUME, "jd-spec=-"])
@@ -87,11 +97,21 @@ fn distinguishes_threshold_failure_from_blockers() {
     assert_eq!(threshold.status.code(), Some(1));
     let report = json(&threshold);
     assert_eq!(report["verdict"], "fail");
-    assert!(report["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|diagnostic| diagnostic["severity"] != "blocker"));
+    for vendor in report["vendors"].as_array().unwrap() {
+        assert_eq!(vendor["verdict"], "fail");
+        assert!(vendor["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|diagnostic| diagnostic["severity"] != "blocker"));
+    }
+
+    let mixed = run(&["score", RESUME, STRONG, "min=90"]);
+    assert_eq!(mixed.status.code(), Some(1));
+    let mixed = json(&mixed);
+    assert_eq!(mixed["vendors"][0]["verdict"], "pass");
+    assert_eq!(mixed["vendors"][1]["verdict"], "pass");
+    assert_eq!(mixed["vendors"][2]["verdict"], "fail");
 
     let blocked = run(&[
         "score",
@@ -102,8 +122,14 @@ fn distinguishes_threshold_failure_from_blockers() {
     assert_eq!(blocked.status.code(), Some(1));
     let report = json(&blocked);
     assert_eq!(report["verdict"], "fail");
-    assert_eq!(report["diagnostics"][0]["code"], "missing_required_skill");
-    assert_eq!(report["diagnostics"][0]["severity"], "blocker");
+    assert_eq!(report["vendors"][0]["verdict"], "fail");
+    assert!(has_diagnostic(
+        &report["vendors"][0],
+        "missing_required_skill",
+        "blocker"
+    ));
+    assert_eq!(report["vendors"][1]["verdict"], "pass");
+    assert_eq!(report["vendors"][2]["verdict"], "pass");
 }
 
 #[test]
@@ -135,6 +161,38 @@ fn invalid_arguments_and_inputs_exit_two() {
         (&["parse"], "missing resume="),
         (&["score", RESUME], "missing jd-spec="),
         (&["score", RESUME, STRONG, "min=101"], "min= must be"),
+        (
+            &["score", RESUME, STRONG, "vendor=unknown"],
+            "unknown Vendor Profile",
+        ),
+        (
+            &[
+                "score",
+                RESUME,
+                STRONG,
+                "vendor-file=tests/fixtures/missing.json",
+            ],
+            "cannot read Vendor Profile",
+        ),
+        (
+            &[
+                "score",
+                RESUME,
+                STRONG,
+                "vendor-file=tests/fixtures/malformed.json",
+            ],
+            "invalid Vendor Profile",
+        ),
+        (
+            &[
+                "score",
+                RESUME,
+                STRONG,
+                "taxonomy=tests/fixtures/malformed.json",
+            ],
+            "invalid Skill Taxonomy",
+        ),
+        (&["vendors", RESUME], "unknown parameter"),
         (
             &["score", RESUME, "jd-spec=tests/fixtures/missing.json"],
             "cannot read Job Spec",
@@ -180,7 +238,9 @@ fn human_overrides_piped_json_default() {
     assert_eq!(output.status.code(), Some(0));
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.starts_with("PASS"));
-    assert!(text.contains("workday"));
+    for vendor in ["workday", "greenhouse", "ashby"] {
+        assert!(text.contains(vendor));
+    }
     assert!(text.contains("Binary layout checks: skipped"));
 }
 
@@ -233,4 +293,190 @@ fn run_in_terminal(args: &[&str]) -> String {
     }
     assert_eq!(child.wait().unwrap().code(), Some(0));
     String::from_utf8(bytes).unwrap()
+}
+
+fn has_diagnostic(result: &Value, code: &str, severity: &str) -> bool {
+    result["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|diagnostic| diagnostic["code"] == code && diagnostic["severity"] == severity)
+}
+
+#[test]
+fn vendor_aliases_select_the_canonical_profile() {
+    for (alias, name) in [
+        ("taleo", "workday"),
+        ("icims", "workday"),
+        ("lever", "greenhouse"),
+        ("ashby", "ashby"),
+    ] {
+        let canonical = run(&["score", RESUME, STRONG, &format!("vendor={name}")]);
+        let aliased = run(&["score", RESUME, STRONG, &format!("vendor={alias}")]);
+        assert_eq!(canonical.status.code(), Some(0));
+        assert_eq!(aliased.status.code(), Some(0));
+        assert_eq!(canonical.stdout, aliased.stdout);
+        let report = json(&aliased);
+        assert_eq!(report["vendor"], name);
+        assert_eq!(report["vendors"].as_array().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn lists_vendor_profiles_in_json_and_human_formats() {
+    let output = run(&["vendors", "json"]);
+    assert_eq!(output.status.code(), Some(0));
+    let list = json(&output);
+    assert!(list["description"]
+        .as_str()
+        .unwrap()
+        .contains("documented ATS parsing and search archetypes"));
+    let profiles = list["vendors"].as_array().unwrap();
+    assert_eq!(profiles.len(), 3);
+
+    let human = run(&["vendors", "human"]);
+    assert_eq!(human.status.code(), Some(0));
+    let human = String::from_utf8(human.stdout).unwrap();
+    assert!(human.contains("documented ATS parsing and search archetypes"));
+    for (profile, name, aliases) in [
+        (
+            &profiles[0],
+            "workday",
+            serde_json::json!(["taleo", "icims"]),
+        ),
+        (&profiles[1], "greenhouse", serde_json::json!(["lever"])),
+        (&profiles[2], "ashby", serde_json::json!([])),
+    ] {
+        assert_eq!(profile["name"], name);
+        assert_eq!(profile["aliases"], aliases);
+        let weights = profile["weights"].as_object().unwrap();
+        assert_eq!(weights.len(), 4);
+        assert_eq!(
+            weights
+                .values()
+                .map(|value| value.as_u64().unwrap())
+                .sum::<u64>(),
+            100
+        );
+        assert!(human.contains(name));
+        for term in profile["aliases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(profile["gates"].as_array().unwrap())
+        {
+            assert!(human.contains(term.as_str().unwrap()));
+        }
+    }
+    assert_eq!(human.matches("Weights").count(), 3);
+    assert_eq!(human.matches("Hard-fail gates").count(), 3);
+}
+
+#[test]
+fn stuffing_penalizes_the_same_skill_coverage() {
+    let natural = json(&run(&["score", RESUME, STRONG, "min=0"]));
+    let stuffed = json(&run(&[
+        "score",
+        "resume=tests/fixtures/stuffed.md",
+        STRONG,
+        "min=0",
+    ]));
+    for (natural, stuffed) in natural["vendors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(stuffed["vendors"].as_array().unwrap())
+    {
+        assert!(!has_diagnostic(natural, "keyword_stuffing", "warning"));
+        assert!(has_diagnostic(stuffed, "keyword_stuffing", "warning"));
+        assert_eq!(
+            natural["category_scores"]["skill_coverage"],
+            stuffed["category_scores"]["skill_coverage"]
+        );
+        assert!(
+            stuffed["category_scores"]["hygiene"].as_u64()
+                < natural["category_scores"]["hygiene"].as_u64()
+        );
+        assert!(stuffed["score"].as_u64() < natural["score"].as_u64());
+    }
+}
+
+#[test]
+fn vendor_profiles_differ_on_text_layout_and_quantified_impact() {
+    let output = run(&["score", "resume=tests/fixtures/layout.md", STRONG, "min=0"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+    let vendors = report["vendors"].as_array().unwrap();
+    for code in ["text_layout_trap", "nonstandard_experience_heading"] {
+        assert!(has_diagnostic(&vendors[0], code, "blocker"));
+        assert!(has_diagnostic(&vendors[1], code, "warning"));
+        assert!(has_diagnostic(&vendors[2], code, "warning"));
+    }
+    assert!(
+        vendors[2]["category_scores"]["parseability"].as_u64()
+            > vendors[1]["category_scores"]["parseability"].as_u64()
+    );
+    assert_eq!(vendors[1]["verdict"], "pass");
+    assert_eq!(vendors[2]["verdict"], "pass");
+
+    let natural = json(&run(&["score", RESUME, STRONG]));
+    assert!(has_diagnostic(
+        &natural["vendors"][2],
+        "missing_quantified_impact",
+        "info"
+    ));
+    assert!(!has_diagnostic(
+        &vendors[2],
+        "missing_quantified_impact",
+        "info"
+    ));
+    assert!(
+        vendors[2]["category_scores"]["title_experience_alignment"].as_u64()
+            > natural["vendors"][2]["category_scores"]["title_experience_alignment"].as_u64()
+    );
+}
+
+#[test]
+fn vendor_file_changes_scoring_and_can_replace_a_bundled_profile() {
+    let custom = "vendor-file=tests/fixtures/vendor-override.json";
+    let original = json(&run(&["score", RESUME, STRONG, "vendor=workday"]));
+    let output = run(&["score", RESUME, STRONG, custom, "vendor=workday"]);
+    assert_eq!(output.status.code(), Some(0));
+    let report = json(&output);
+    assert_eq!(report["score"], 100);
+    assert_ne!(report["score"], original["score"]);
+    assert_eq!(report["vendor"], "workday");
+    assert_eq!(report["vendors"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        output.stdout,
+        run(&["score", RESUME, STRONG, custom, "vendor=taleo"]).stdout
+    );
+    let all = json(&run(&["score", RESUME, STRONG, custom, "vendor=all"]));
+    assert_eq!(all["vendors"].as_array().unwrap().len(), 3);
+    assert_eq!(all["vendors"][0]["score"], 100);
+    assert_eq!(json(&run(&["score", RESUME, STRONG, custom])), all);
+}
+
+#[test]
+fn taxonomy_override_changes_matching_without_removing_other_bundled_skills() {
+    let args = [
+        "score",
+        RESUME,
+        "jd-spec=tests/fixtures/taxonomy-job.json",
+        "vendor=workday",
+        "min=0",
+    ];
+    let before = run(&args);
+    assert_eq!(before.status.code(), Some(1));
+    let before = json(&before);
+    assert!(has_diagnostic(&before, "missing_required_skill", "blocker"));
+    let mut args = args.to_vec();
+    args.push("taxonomy=tests/fixtures/taxonomy-override.json");
+    let after = run(&args);
+    assert_eq!(after.status.code(), Some(0));
+    let after = json(&after);
+    assert!(!has_diagnostic(&after, "missing_required_skill", "blocker"));
+    let skills = after["parsed_resume"]["skills"].as_array().unwrap();
+    assert!(skills.contains(&Value::from("Kubernetes")));
+    assert!(after["score"].as_u64() > before["score"].as_u64());
 }

@@ -1,7 +1,7 @@
 use crate::{
     model::{JobSpec, ParsedResume},
     parse::date_month,
-    taxonomy::{mentions, SkillTaxonomy},
+    taxonomy::{mentions, occurrences, SkillTaxonomy},
 };
 use std::collections::BTreeSet;
 
@@ -11,6 +11,10 @@ pub struct Matches {
     pub missing_required: Vec<String>,
     pub missing_preferred: Vec<String>,
     pub title: bool,
+    pub exact_title: bool,
+    pub alias_only_required: usize,
+    pub alias_only_preferred: usize,
+    pub stuffed_skills: Vec<String>,
     pub experience_floor: Option<(f64, f64)>,
     pub education: Option<bool>,
 }
@@ -27,19 +31,43 @@ pub fn compare(resume: &ParsedResume, spec: &JobSpec, taxonomy: &SkillTaxonomy) 
         .map(|skill| taxonomy.canonical(skill))
         .filter(|skill| !required.contains(skill))
         .collect();
-    let missing = |skills: &BTreeSet<String>| {
-        skills
-            .iter()
-            .filter(|skill| !resume.skills.contains(skill) && !mentions(&resume.text, skill))
-            .cloned()
-            .collect()
+    let coverage = |skills: &BTreeSet<String>, requested: &[String]| {
+        let mut missing = Vec::new();
+        let mut alias_only = 0;
+        for skill in skills {
+            let exact = mentions(&resume.text, skill)
+                || requested
+                    .iter()
+                    .any(|term| taxonomy.canonical(term) == *skill && mentions(&resume.text, term));
+            if !exact {
+                if resume.skills.contains(skill) {
+                    alias_only += 1;
+                } else {
+                    missing.push(skill.clone());
+                }
+            }
+        }
+        (missing, alias_only)
     };
+    let (missing_required, alias_only_required) = coverage(&required, &spec.required_skills);
+    let (missing_preferred, alias_only_preferred) = coverage(&preferred, &spec.preferred_skills);
 
-    let title = resume
+    let titles = resume
         .employment
         .iter()
-        .filter_map(|job| job.title.as_deref())
+        .filter_map(|job| job.title.as_deref());
+    let title = titles
+        .clone()
         .any(|title| mentions(title, &spec.target_title));
+    let exact_title = titles
+        .map(str::to_lowercase)
+        .any(|title| title == spec.target_title.to_lowercase());
+    let skills: BTreeSet<_> = required
+        .iter()
+        .chain(&preferred)
+        .chain(&resume.skills)
+        .collect();
+    let stuffed_skills = stuffed_skills(&resume.text, skills, taxonomy);
     let experience_floor = spec
         .min_years_experience
         .map(|minimum| (experience_years(resume), minimum));
@@ -52,12 +80,41 @@ pub fn compare(resume: &ParsedResume, spec: &JobSpec, taxonomy: &SkillTaxonomy) 
     Matches {
         required_total: required.len(),
         preferred_total: preferred.len(),
-        missing_required: missing(&required),
-        missing_preferred: missing(&preferred),
+        missing_required,
+        missing_preferred,
         title,
+        exact_title,
+        alias_only_required,
+        alias_only_preferred,
+        stuffed_skills,
         experience_floor,
         education,
     }
+}
+
+fn stuffed_skills(text: &str, skills: BTreeSet<&String>, taxonomy: &SkillTaxonomy) -> Vec<String> {
+    let text = text.to_lowercase();
+    let total_words = text.split_whitespace().count();
+    skills
+        .into_iter()
+        .filter(|skill| {
+            let terms: Vec<_> = taxonomy.terms(skill).map(str::to_lowercase).collect();
+            let mut total = 0;
+            for line in text.lines() {
+                let starts: BTreeSet<_> = terms
+                    .iter()
+                    .flat_map(|term| occurrences(line, term))
+                    .collect();
+                let count = starts.len();
+                if count >= 4 && count >= line.split_whitespace().count().div_ceil(4) {
+                    return true;
+                }
+                total += count;
+            }
+            total >= 8 && total >= total_words.div_ceil(20)
+        })
+        .cloned()
+        .collect()
 }
 
 fn experience_years(resume: &ParsedResume) -> f64 {

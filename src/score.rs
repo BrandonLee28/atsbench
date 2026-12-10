@@ -1,16 +1,94 @@
 use crate::{
     matcher::Matches,
-    model::{BenchmarkReport, CategoryScores, Diagnostic, ParsedResume, Severity, Verdict},
+    model::{
+        BenchmarkReport, CategoryScores, Diagnostic, ParsedResume, Severity, VendorResult, Verdict,
+    },
     vendor::VendorProfile,
 };
-use std::collections::BTreeMap;
+use regex::Regex;
+use std::{collections::BTreeMap, sync::LazyLock};
+
+pub const GATE_CODES: &[&str] = &[
+    "empty_resume",
+    "missing_contact",
+    "missing_dated_experience",
+    "text_layout_trap",
+    "nonstandard_experience_heading",
+    "missing_required_skill",
+    "missing_preferred_skill",
+    "alias_only_keyword_match",
+    "title_mismatch",
+    "experience_below_floor",
+    "education_mismatch",
+    "missing_quantified_impact",
+    "repeated_content",
+    "keyword_stuffing",
+];
 
 pub fn evaluate(
     resume: ParsedResume,
-    matches: Matches,
+    matches: &Matches,
+    minimum_score: u32,
+    profiles: &[VendorProfile],
+) -> BenchmarkReport {
+    let layout = TEXT_TABLE.is_match(&resume.text);
+    let repeated = repeated_lines(&resume.text);
+    let impact = ["experience", "projects"].iter().any(|name| {
+        resume.sections.get(name).is_some_and(|section| {
+            section.lines().any(|line| {
+                ["- ", "* ", "+ "]
+                    .iter()
+                    .any(|prefix| line.trim_start().starts_with(prefix))
+                    && IMPACT.is_match(line)
+            })
+        })
+    });
+    let vendors: Vec<_> = profiles
+        .iter()
+        .map(|profile| {
+            evaluate_vendor(
+                &resume,
+                matches,
+                minimum_score,
+                profile,
+                layout,
+                repeated,
+                impact,
+            )
+        })
+        .collect();
+    let verdict = if vendors.iter().all(|result| result.verdict == Verdict::Pass) {
+        Verdict::Pass
+    } else {
+        Verdict::Fail
+    };
+    BenchmarkReport {
+        verdict,
+        minimum_score,
+        parsed_resume: resume,
+        vendors,
+    }
+}
+
+static TEXT_TABLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^ *\|? *:?-{3,}:? *(?:\| *:?-{3,}:? *)+\|? *$|^[^\t\n]+\t[^\t\n]+\t[^\t\n]+")
+        .expect("text table pattern")
+});
+
+static IMPACT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\d[\d,.]*\s*%|\$\d|\b\d[\d,.]*\s*(?:x\b|users?\b|requests?\b|hours?\b|minutes?\b|seconds?\b|ms\b|customers?\b|services?\b|teams?\b)")
+        .expect("quantified impact pattern")
+});
+
+fn evaluate_vendor(
+    resume: &ParsedResume,
+    matches: &Matches,
     minimum_score: u32,
     vendor: &VendorProfile,
-) -> BenchmarkReport {
+    layout_trap: bool,
+    repeated_lines: bool,
+    quantified_impact: bool,
+) -> VendorResult {
     let mut diagnostics = Vec::new();
     let mut add = |code, severity, category, explanation, fix_hint| {
         let severity = if vendor.gates.iter().any(|gate| gate == code) {
@@ -58,6 +136,25 @@ pub fn evaluate(
         );
     }
 
+    if layout_trap {
+        add(
+            "text_layout_trap",
+            Severity::Warning,
+            "parseability",
+            "Tabular text can put related fields out of reading order.".to_owned(),
+            "Use linear text for dates, employers, titles, and skills.",
+        );
+    }
+    if resume.nonstandard_experience_heading {
+        add(
+            "nonstandard_experience_heading",
+            Severity::Warning,
+            "parseability",
+            "Dated roles appear outside a recognized Experience section.".to_owned(),
+            "Place dated roles under a standard heading such as Work Experience.",
+        );
+    }
+
     for skill in &matches.missing_required {
         add(
             "missing_required_skill",
@@ -80,8 +177,26 @@ pub fn evaluate(
     let missing_skill_points =
         matches.missing_required.len() as u64 * 3 + matches.missing_preferred.len() as u64;
 
-    let mut alignment = vec![matches.title];
-    if !matches.title {
+    let alias_only_skill_points =
+        matches.alias_only_required as u64 * 3 + matches.alias_only_preferred as u64;
+    if vendor.exact_keyword_weight > 0 && alias_only_skill_points > 0 {
+        add(
+            "alias_only_keyword_match",
+            Severity::Info,
+            "skill_coverage",
+            "Some Job Spec skills match only through a taxonomy alias.".to_owned(),
+            "Use the Job Spec wording or canonical skill name where it accurately describes your work.",
+        );
+    }
+
+    let title = if vendor.exact_title {
+        matches.exact_title
+    } else {
+        matches.title
+    };
+    let mut alignment_points = vendor.title_weight * u32::from(title);
+    let mut possible_alignment_points = vendor.title_weight;
+    if !title {
         add(
             "title_mismatch",
             Severity::Warning,
@@ -91,7 +206,8 @@ pub fn evaluate(
         );
     }
     if let Some((years, minimum)) = matches.experience_floor {
-        alignment.push(years >= minimum);
+        possible_alignment_points += 1;
+        alignment_points += u32::from(years >= minimum);
         if years < minimum {
             add(
                 "experience_below_floor",
@@ -105,7 +221,8 @@ pub fn evaluate(
         }
     }
     if let Some(education) = matches.education {
-        alignment.push(education);
+        possible_alignment_points += 1;
+        alignment_points += u32::from(education);
         if !education {
             add(
                 "education_mismatch",
@@ -117,7 +234,30 @@ pub fn evaluate(
         }
     }
 
-    let repeated_lines = repeated_lines(&resume.text);
+    if vendor.impact_weight > 0 {
+        possible_alignment_points += vendor.impact_weight;
+        alignment_points += vendor.impact_weight * u32::from(quantified_impact);
+        if !quantified_impact {
+            add(
+                "missing_quantified_impact",
+                Severity::Info,
+                "title_experience_alignment",
+                "No quantified accomplishment was found in Experience or Projects bullets."
+                    .to_owned(),
+                "Include a measurable change or scale where you have supporting evidence.",
+            );
+        }
+    }
+
+    if !matches.stuffed_skills.is_empty() {
+        add(
+            "keyword_stuffing",
+            Severity::Warning,
+            "hygiene",
+            format!("Unusually concentrated skill repetition: {}.", matches.stuffed_skills.join(", ")),
+            "List each skill once and mention it again only where it supports a specific accomplishment.",
+        );
+    }
     if repeated_lines {
         add(
             "repeated_content",
@@ -130,16 +270,21 @@ pub fn evaluate(
 
     let category_scores = CategoryScores {
         parseability: if has_text {
-            50 + 30 * u32::from(has_contact) + 20 * u32::from(has_experience)
+            (50_u32 + 30 * u32::from(has_contact) + 20 * u32::from(has_experience)).saturating_sub(
+                vendor.layout_penalty
+                    * (u32::from(layout_trap) + u32::from(resume.nonstandard_experience_heading)),
+            )
         } else {
             0
         },
-        skill_coverage: (100 * (eligible_skill_points - missing_skill_points))
+        skill_coverage: (100 * (eligible_skill_points - missing_skill_points)
+            - u64::from(vendor.exact_keyword_weight) * alias_only_skill_points)
             .checked_div(eligible_skill_points)
             .unwrap_or(100) as u32,
-        title_experience_alignment: (100 * alignment.iter().filter(|matched| **matched).count()
-            / alignment.len()) as u32,
-        hygiene: if repeated_lines { 50 } else { 100 },
+        title_experience_alignment: 100 * alignment_points / possible_alignment_points,
+        hygiene: 100
+            - 50 * u32::from(repeated_lines)
+            - 50 * u32::from(!matches.stuffed_skills.is_empty()),
     };
     let score = (category_scores.parseability * vendor.weights.parseability
         + category_scores.skill_coverage * vendor.weights.skill_coverage
@@ -157,13 +302,11 @@ pub fn evaluate(
     } else {
         Verdict::Pass
     };
-    BenchmarkReport {
+    VendorResult {
         vendor: vendor.name.clone(),
         verdict,
         score,
-        minimum_score,
         category_scores,
-        parsed_resume: resume,
         diagnostics,
     }
 }
